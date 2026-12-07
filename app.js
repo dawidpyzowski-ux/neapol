@@ -1,6 +1,7 @@
 (function(){
 const view=document.getElementById('view'), tabs=document.getElementById('dayTabs');
-let page='plan', dayIdx=0, foodCat=localStorage.getItem('foodCat')||'all', mapObj=null;
+let page='plan', dayIdx=0, foodCat=localStorage.getItem('foodCat')||'all', gfLvl='all';
+const maps=[]; // aktywne mapy Leaflet
 const todayISO=new Date().toLocaleDateString('sv-SE');
 const ti=DAYS.findIndex(d=>d.date===todayISO);
 if(ti>=0) dayIdx=ti; else if(localStorage.getItem('dayIdx')) dayIdx=+localStorage.getItem('dayIdx');
@@ -8,12 +9,61 @@ if(ti>=0) dayIdx=ti; else if(localStorage.getItem('dayIdx')) dayIdx=+localStorag
 const enc=encodeURIComponent;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=v=>v==null?'':(v===0?'0 €':(Math.round(v*100)/100).toString().replace('.',',')+' €');
-// Karta konkretnego miejsca (nazwa + adres), a nie pinezka ze współrzędnych
 const gPlace=q=>`https://www.google.com/maps/search/?api=1&query=${enc(q)}`;
 const gRoute=(q,mode)=>`https://www.google.com/maps/dir/?api=1&destination=${enc(q)}&travelmode=${mode}`;
 const aPlace=q=>`https://maps.apple.com/?q=${enc(q)}`;
 const modeOf=it=>it.cat==='Transport'?'transit':'walking';
+const LVL={"100":"100% bez glutenu","ded":"Osobny piec / laboratorium GF","opt":"Opcje GF – z ostrożnością"};
+const store=(k,def)=>{try{return JSON.parse(localStorage.getItem(k)||'null')||def}catch(e){return def}};
 
+/* ---------- MAPY: odporne na „zawieszanie” ---------- */
+// Dwa źródła kafelków: OSM i zapasowe CARTO (gdy OSM odmawia / brak sieci)
+const TILES=[
+  {url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',opt:{maxZoom:19,attribution:'© OpenStreetMap'}},
+  {url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',opt:{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap © CARTO'}}
+];
+function destroyMaps(){ while(maps.length){const m=maps.pop(); try{m._ro&&m._ro.disconnect(); m.remove();}catch(e){}} }
+function pinIcon(label,cls){return L.divIcon({className:'',html:`<div class="pin ${cls}">${label}</div>`,iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-12]});}
+function makeMap(el,points,opts){
+  const wrap=el.parentElement, err=wrap.querySelector('.maperr');
+  if(typeof L==='undefined'){ if(err){err.style.display='flex';err.innerHTML='Mapa niedostępna (brak biblioteki).<br>Użyj przycisków „📍 Miejsce” przy punktach.';} return null; }
+  const m=L.map(el,{zoomControl:!!opts.interactive,attributionControl:true,tap:true,preferCanvas:false});
+  let ti=0, errors=0, loaded=0, layer=null;
+  function setLayer(i){
+    if(layer) m.removeLayer(layer);
+    layer=L.tileLayer(TILES[i].url,Object.assign({crossOrigin:true,keepBuffer:2,updateWhenIdle:true},TILES[i].opt));
+    errors=0; loaded=0;
+    layer.on('tileload',()=>{loaded++; if(err) err.style.display='none';});
+    layer.on('tileerror',()=>{errors++; if(errors>=4&&loaded===0){ if(ti<TILES.length-1){ti++;setLayer(ti);} else if(err){err.style.display='flex';err.innerHTML='Nie udało się wczytać mapy (brak internetu?).<br>Pinezki i przyciski nawigacji nadal działają.';} }});
+    layer.addTo(m);
+  }
+  setLayer(0);
+  const pts=[];
+  points.forEach(p=>{ if(p.lat==null) return; pts.push([p.lat,p.lng]); L.marker([p.lat,p.lng],{icon:pinIcon(p.label,p.cls)}).addTo(m).bindPopup(p.popup); });
+  if(opts.line&&pts.length>1) L.polyline(pts,{color:'#1F3864',weight:2,opacity:.5,dashArray:'4 6'}).addTo(m);
+  const fit=()=>{ try{ m.invalidateSize({pan:false}); if(pts.length) m.fitBounds(L.latLngBounds(pts).pad(0.15),{maxZoom:16,animate:false}); else m.setView([HOME.lat,HOME.lng],14); }catch(e){} };
+  m._fit=fit;
+  // rozmiar kontenera bywa 0 w chwili tworzenia (iOS) – poprawiamy po wyrenderowaniu i przy każdej zmianie rozmiaru
+  requestAnimationFrame(()=>requestAnimationFrame(fit));
+  setTimeout(fit,350);
+  if('ResizeObserver' in window){ const ro=new ResizeObserver(()=>{ try{m.invalidateSize({pan:false});}catch(e){} }); ro.observe(el); m._ro=ro; }
+  maps.push(m);
+  return m;
+}
+function refreshMaps(){ maps.forEach(m=>m._fit&&m._fit()); }
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) setTimeout(refreshMaps,200); });
+window.addEventListener('pageshow',()=>setTimeout(refreshMaps,200));
+window.addEventListener('orientationchange',()=>setTimeout(refreshMaps,400));
+function mapHTML(id,cls){return `<div class="mapwrap ${cls||''}" id="${id}wrap"><div id="${id}" class="${cls==='mini'?'minimap':''}" style="${cls==='mini'?'':'width:100%;height:100%'}"></div><div class="maperr"></div><button class="mapbtn" data-refresh>⟳ Odśwież</button></div>`;}
+function bindRefresh(){ view.querySelectorAll('[data-refresh]').forEach(b=>b.onclick=()=>{refreshMaps(); maps.forEach(m=>m.eachLayer(l=>l.redraw&&l.redraw()));}); }
+
+function dayPoints(day){
+  const pts=[{lat:HOME.lat,lng:HOME.lng,label:'🏠',cls:'home',popup:`<b>${esc(HOME.name)}</b><br><a href="${gPlace(HOME.q)}" target="_blank">📍 Otwórz miejsce</a>`}];
+  day.items.forEach((it,k)=>pts.push({lat:it.lat,lng:it.lng,label:k+1,cls:'c-'+it.cat,popup:`<b>${k+1}. ${esc(it.title)}</b><br>${esc(it.from)}–${esc(it.to)}<br>${esc(it.place)}<br><a href="${gPlace(it.q||it.place)}" target="_blank">📍 Miejsce</a> · <a href="${gRoute(it.q||it.place,modeOf(it))}" target="_blank">🧭 Trasa</a>`}));
+  return pts;
+}
+
+/* ---------- Nawigacja ---------- */
 function renderTabs(){
   const show=page==='plan'||page==='map';
   tabs.style.display=show?'flex':'none';
@@ -23,35 +73,28 @@ function renderTabs(){
 }
 const nowMin=()=>{const n=new Date();return n.getHours()*60+n.getMinutes();};
 const toMin=t=>{const m=/(\d\d):(\d\d)/.exec(t);return m?(+m[1])*60+(+m[2]):null;};
-const pinIcon=(label,cls)=>L.divIcon({className:'',html:`<div class="pin ${cls}">${label}</div>`,iconSize:[26,26],iconAnchor:[13,13]});
 
-function buildMap(el,day,interactive){
-  if(mapObj){mapObj.remove();mapObj=null;}
-  const m=L.map(el,{zoomControl:interactive,scrollWheelZoom:interactive});
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);
-  const pts=[];
-  L.marker([HOME.lat,HOME.lng],{icon:pinIcon('🏠','home')}).addTo(m).bindPopup(`<b>${esc(HOME.name)}</b><br><a href="${gPlace(HOME.q)}" target="_blank">Otwórz w Google Maps</a>`);
-  day.items.forEach((it,k)=>{
-    if(it.lat==null) return; pts.push([it.lat,it.lng]);
-    L.marker([it.lat,it.lng],{icon:pinIcon(k+1,'c-'+it.cat)}).addTo(m)
-     .bindPopup(`<b>${k+1}. ${esc(it.title)}</b><br>${esc(it.from)}–${esc(it.to)}<br>${esc(it.place)}<br><a href="${gPlace(it.q||it.place)}" target="_blank">📍 Miejsce</a> · <a href="${gRoute(it.q||it.place,modeOf(it))}" target="_blank">🧭 Trasa</a>`);
-  });
-  if(pts.length>1) L.polyline(pts,{color:'#1F3864',weight:2,opacity:.5,dashArray:'4 6'}).addTo(m);
-  m.fitBounds(L.latLngBounds(pts.length?pts:[[HOME.lat,HOME.lng]]).pad(0.15),{maxZoom:16});
-  mapObj=m; setTimeout(()=>m.invalidateSize(),150);
+/* ---------- PLAN ---------- */
+function guideHTML(d){
+  const g=d.guide; if(!g) return '';
+  const open=localStorage.getItem('guideOpen')==='1';
+  return `<details class="box guide" id="guideBox" ${open?'open':''}><summary>📖 Przewodnik dnia – co nas czeka</summary><div class="inner">
+   <div class="chips"><div class="chip">👣 <b>Kroki:</b> ${esc(g.steps)} <span style="color:#888">(szacunek)</span></div><div class="chip">🧥 <b>Ubiór:</b> ${esc(g.wear)}</div></div>
+   ${g.sections.map(([h,t])=>h.startsWith('🌾')?`<div class="gfsec"><h3>${esc(h)}</h3><p>${esc(t)}</p></div>`:`<h3>${esc(h)}</h3><p>${esc(t)}</p>`).join('')}
+  </div></details>`;
 }
-
 function renderPlan(){
   const d=DAYS[dayIdx], total=d.items.reduce((s,i)=>s+(i.price||0),0), isToday=d.date===todayISO, nm=nowMin();
   view.className='';
   view.innerHTML=`<h1>${esc(d.label)} – ${esc(d.title)}</h1>
    <div class="cost">Koszt dnia ok. ${fmt(total)} / os. · ${fmt(total*2)} za 2 os.</div>
+   ${guideHTML(d)}
    <div class="info i-walk"><b>🚶 Wyjście z noclegu</b>${esc(d.walk)}</div>
    <div class="info i-ac"><b>🎟 Artecard dziś</b>${esc(d.artecard)}</div>
-   <details class="infobox"><summary>Pamiętaj i pogoda</summary>
+   <details class="box"><summary>📌 Pamiętaj i ☁ pogoda</summary><div class="inner">
      <div class="info i-rem"><b>📌 Pamiętaj</b>${esc(d.remember)}</div>
-     <div class="info i-wx"><b>☁ Pogoda</b>${esc(d.weather)}</div></details>
-   <div class="minimap" id="minimap"></div>
+     <div class="info i-wx"><b>☁ Pogoda</b>${esc(d.weather)}</div></div></details>
+   ${mapHTML('minimap','mini')}
    ${d.items.map((it,k)=>{
      const f=toMin(it.from),t=toMin(it.to);
      const now=isToday&&f!=null&&t!=null&&nm>=f&&nm<(t<f?t+1440:t);
@@ -70,6 +113,7 @@ function renderPlan(){
        </div>
        ${it.how&&it.how!=='–'?`<div class="how">${esc(it.how)}</div>`:''}
        ${it.notes?`<div class="notes">ℹ️ ${esc(it.notes)}</div>`:''}
+       ${it.gf?`<div class="gfline">🌾 Dla celiaka: ${esc(it.gf)} · <a href="${gPlace(it.gfq||it.gf)}" target="_blank">mapa ›</a></div>`:''}
        ${it.desc?`<button class="more">▸ Dlaczego warto</button><div class="desc">${esc(it.desc)}</div>`:''}
        <div class="btns">
         <a class="btn" target="_blank" href="${gPlace(q)}">📍 Miejsce</a>
@@ -78,19 +122,66 @@ function renderPlan(){
         ${it.link?`<a class="btn alt" target="_blank" href="${it.link}">🎟 Bilety / info</a>`:''}
        </div></div></div>`;}).join('')}`;
   view.querySelectorAll('.more').forEach(b=>b.onclick=()=>{const it=b.closest('.item');it.classList.toggle('open');b.textContent=(it.classList.contains('open')?'▾':'▸')+' Dlaczego warto';});
-  buildMap(document.getElementById('minimap'),d,false);
+  const gb=document.getElementById('guideBox'); if(gb) gb.addEventListener('toggle',()=>localStorage.setItem('guideOpen',gb.open?'1':'0'));
+  makeMap(document.getElementById('minimap'),dayPoints(d),{interactive:false,line:true});
+  bindRefresh();
   const n=view.querySelector('.item.now'); if(n) setTimeout(()=>n.scrollIntoView({block:'center'}),300);
 }
-function renderMap(){ view.className='mapmode'; view.innerHTML='<div id="bigmap"></div>'; buildMap(document.getElementById('bigmap'),DAYS[dayIdx],true); }
+function sizeBig(){
+  const w=document.getElementById('bigwrap'); if(!w) return;
+  w.style.top=document.getElementById('top').getBoundingClientRect().bottom+'px';
+}
+function renderMap(){
+  view.className='mapmode';
+  view.innerHTML=mapHTML('bigmap','');
+  view.firstElementChild.id='bigwrap';
+  sizeBig();
+  makeMap(document.getElementById('bigmap'),dayPoints(DAYS[dayIdx]),{interactive:true,line:true});
+  bindRefresh();
+}
+window.addEventListener('resize',()=>{sizeBig();});
 
+/* ---------- BEZ GLUTENU ---------- */
+function renderGF(){
+  view.className='';
+  const st=store('gfdone',{});
+  const list=gfLvl==='all'?GF:GF.filter(g=>g.lvl===gfLvl);
+  view.innerHTML=`<h1>🌾 Bez glutenu – dla celiaka</h1>
+   <details class="box"><summary>Jak powstała lista i jak zamawiać</summary><div class="inner">${GF_INTRO.map(t=>`<p class="d" style="margin:0 0 8px">${esc(t)}</p>`).join('')}</div></details>
+   <div class="legend"><span class="tag lvl-100">100% GF</span><span class="tag lvl-ded">Osobny piec / lab.</span><span class="tag lvl-opt">Opcje GF</span></div>
+   <div class="cats">${[['all','Wszystkie'],['100','100% GF'],['ded','Osobny piec'],['opt','Opcje GF']].map(([k,n])=>`<button data-l="${k}" class="${gfLvl===k?'active':''}">${n}</button>`).join('')}</div>
+   ${mapHTML('gfmap','mini')}
+   ${list.map(g=>`<div class="gfcard ${st[g.id]?'done':''}">
+     <div class="hd"><input type="checkbox" data-id="${g.id}" ${st[g.id]?'checked':''} aria-label="Byliśmy">
+      <div style="flex:1;min-width:0"><div class="title">${esc(g.n)}</div><div class="place">${esc(g.t)} · 📍 ${esc(g.a)}</div>
+      <div class="tags"><span class="tag lvl-${g.lvl}">${LVL[g.lvl]}</span>${g.when?`<span class="tag">🗓 ${esc(g.when)}</span>`:''}</div></div></div>
+     <div class="d">${esc(g.d)}</div>
+     <div class="meta">🕒 <b>Godziny:</b> ${esc(g.h)}${g.tel?`<br>📞 <b>Tel.:</b> <a href="tel:${g.tel.replace(/\s/g,'')}">${esc(g.tel)}</a>`:''}<br>🔎 <b>Źródła:</b> ${esc(g.src)}</div>
+     ${g.warn?`<div class="warn">⚠️ ${esc(g.warn)}</div>`:''}
+     <div class="btns"><a class="btn g" target="_blank" href="${gPlace(g.q)}">📍 Google Maps</a><a class="btn" target="_blank" href="${gRoute(g.q,'walking')}">🧭 Trasa</a><a class="btn alt" target="_blank" href="${aPlace(g.q)}">Apple Maps</a></div>
+    </div>`).join('')}
+   <h2>⛔ Uwaga – NIE dla celiaka</h2>
+   ${GF_AVOID.map(([n,t])=>`<div class="ac-row"><b>${esc(n)}</b><br><span class="d">${esc(t)}</span></div>`).join('')}
+   <h2>💬 Praktyczne wskazówki</h2>
+   <div class="ac-row"><ul class="tips">${GF_TIPS.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+   <div class="btns"><a class="btn alt" target="_blank" href="${LINKS.aic}">AIC – Associazione Italiana Celiachia</a></div></div>`;
+  view.querySelectorAll('.cats button').forEach(b=>b.onclick=()=>{gfLvl=b.dataset.l;destroyMaps();renderGF();});
+  view.querySelectorAll('.gfcard input').forEach(c=>c.onchange=()=>{ if(c.checked) st[c.dataset.id]=1; else delete st[c.dataset.id]; localStorage.setItem('gfdone',JSON.stringify(st)); c.closest('.gfcard').classList.toggle('done',c.checked); });
+  const pts=[{lat:HOME.lat,lng:HOME.lng,label:'🏠',cls:'home',popup:`<b>${esc(HOME.name)}</b>`}].concat(list.map(g=>({lat:g.lat,lng:g.lng,label:'🌾',cls:g.lvl==='100'?'gf':(g.lvl==='ded'?'gfded':'gfopt'),popup:`<b>${esc(g.n)}</b><br>${esc(LVL[g.lvl])}<br><a href="${gPlace(g.q)}" target="_blank">📍 Google Maps</a>`})));
+  makeMap(document.getElementById('gfmap'),pts,{interactive:false,line:false});
+  bindRefresh();
+}
+
+/* ---------- SMAKI ---------- */
 function renderFood(){
   view.className='';
-  const st=JSON.parse(localStorage.getItem('food')||'{}');
+  const st=store('food',{});
   const all=FOOD.flatMap(c=>c.items), done=all.filter(i=>st[i.id]).length;
   const cats=foodCat==='all'?FOOD:FOOD.filter(c=>c.id===foodCat);
   view.innerHTML=`<h1>Lokalne smaki</h1>
    <div class="cost">Spróbowane: <b>${done}</b> z ${all.length}</div>
    <div class="progress"><div style="width:${Math.round(done/all.length*100)}%"></div></div>
+   <div class="info i-gf" style="margin-top:8px">🌾 Dla celiaka większość klasyków (pizza, sfogliatella, babà, fritto) tylko w wersji GF – patrz zakładka „Bez glutenu”.</div>
    <div class="cats"><button data-c="all" class="${foodCat==='all'?'active':''}">Wszystko</button>${FOOD.map(c=>{const n=c.items.filter(i=>st[i.id]).length;return `<button data-c="${c.id}" class="${foodCat===c.id?'active':''}">${c.icon} ${esc(c.name)} ${n}/${c.items.length}</button>`;}).join('')}</div>
    ${cats.map(c=>`<h2>${c.icon} ${esc(c.name)}</h2>`+c.items.map(i=>`
     <label class="food ${st[i.id]?'done':''}"><input type="checkbox" data-id="${i.id}" ${st[i.id]?'checked':''}>
@@ -104,29 +195,28 @@ function renderFood(){
     localStorage.setItem('food',JSON.stringify(st)); const y=window.scrollY; renderFood(); window.scrollTo(0,y);
   });
 }
-function renderTodo(){
+
+/* ---------- WIĘCEJ: do zrobienia + Artecard ---------- */
+function renderMore(){
   view.className='';
-  const st=JSON.parse(localStorage.getItem('todo')||'{}');
+  const st=store('todo',{});
   view.innerHTML=`<h1>Do zrobienia przed wyjazdem</h1>`+TODO.map(t=>`
    <label class="todo ${st[t.id]?'done':''}"><input type="checkbox" data-id="${t.id}" ${st[t.id]?'checked':''}>
-    <div><div class="t">${esc(t.t)}</div><div class="d">${esc(t.d)}</div><a href="${t.l}" target="_blank">Otwórz stronę ›</a></div></label>`).join('');
-  view.querySelectorAll('input').forEach(c=>c.onchange=()=>{st[c.dataset.id]=c.checked;localStorage.setItem('todo',JSON.stringify(st));c.closest('.todo').classList.toggle('done',c.checked);});
-}
-function renderCard(){
-  view.className='';
-  view.innerHTML=`<h1>Campania Artecard 3 giorni</h1>
+    <div><div class="t">${esc(t.t)}</div><div class="d">${esc(t.d)}</div><a href="${t.l}" target="_blank">Otwórz ›</a></div></label>`).join('')+
+   `<h1 style="margin-top:22px">🎟 Campania Artecard 3 giorni</h1>
    <div class="legend"><span class="tag ac-free">DARMOWE</span><span class="tag ac-discount">ZNIŻKA</span><span class="tag ac-transport">W cenie</span><span class="tag ac-out">Poza kartą</span></div>`+
    ARTECARD.map(r=>`<div class="ac-row"><b>${esc(r[0])}</b><br>${esc(r[1])}</div>`).join('')+
-   `<div class="btns"><a class="btn" target="_blank" href="${L.artecard}">Strona Artecard</a></div>`;
+   `<div class="btns"><a class="btn" target="_blank" href="${LINKS.artecard}">Strona Artecard</a></div>`;
+  view.querySelectorAll('.todo input').forEach(c=>c.onchange=()=>{st[c.dataset.id]=c.checked;localStorage.setItem('todo',JSON.stringify(st));c.closest('.todo').classList.toggle('done',c.checked);});
 }
+
 function render(){
-  if(mapObj&&page!=='plan'&&page!=='map'){mapObj.remove();mapObj=null;}
+  destroyMaps();
   renderTabs();
-  ({plan:renderPlan,map:renderMap,food:renderFood,todo:renderTodo,card:renderCard})[page]();
+  ({plan:renderPlan,map:renderMap,gf:renderGF,food:renderFood,more:renderMore})[page]();
   document.querySelectorAll('.bottom button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
-  if(page!=='map'&&page!=='food') window.scrollTo(0,0);
 }
 document.querySelectorAll('.bottom button').forEach(b=>b.onclick=()=>{page=b.dataset.page;render();window.scrollTo(0,0);});
 render();
-if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();

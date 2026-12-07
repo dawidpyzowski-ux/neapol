@@ -11,23 +11,23 @@
 <title>Neapol 11–16.12</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
+<header class="top" id="top">
   <div class="brand">🍕 Neapol <span>11–16.12.2026</span></div>
   <nav class="days" id="dayTabs"></nav>
 </header>
 <main id="view"></main>
-<nav class="bottom">
+<nav class="bottom" id="bottom">
   <button data-page="plan" class="active">📅<span>Plan</span></button>
   <button data-page="map">🗺️<span>Mapa</span></button>
+  <button data-page="gf">🌾<span>Bez glutenu</span></button>
   <button data-page="food">🍝<span>Smaki</span></button>
-  <button data-page="todo">✅<span>Do zrobienia</span></button>
-  <button data-page="card">🎟<span>Artecard</span></button>
+  <button data-page="more">✅<span>Więcej</span></button>
 </nav>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="vendor/leaflet/leaflet.js"></script>
 <script src="data.js"></script>
 <script src="app.js"></script>
 </body>

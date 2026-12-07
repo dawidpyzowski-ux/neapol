@@ -1,17 +1,16 @@
-# Neapol 11–16.12.2026 – aplikacja na iPhone (PWA)
+# Neapol 11–16.12.2026 – aplikacja na iPhone (PWA) – wersja 3
 
-## Aktualizacja istniejącego repozytorium na GitHubie
-1. Otwórz repozytorium → **Add file → Upload files**.
-2. Przeciągnij WSZYSTKIE pliki z tego folderu (z folderem `icons`) → **Commit changes** (pliki zostaną nadpisane).
-3. Po 1–2 min otwórz aplikację na iPhonie, zamknij ją i otwórz ponownie (czasem 2×).
-   Odhaczone smaki i zadania zostają w telefonie.
+## Aktualizacja repozytorium na GitHubie
+1. Repozytorium → **Add file → Upload files**.
+2. Przeciągnij WSZYSTKIE pliki i foldery z tego folderu (`index.html`, `app.js`, `data.js`, `style.css`, `sw.js`, `manifest.json`, `README.md`, foldery `icons` i **`vendor`** – nowy!) → **Commit changes**.
+3. Po 1–2 min na iPhonie zamknij aplikację i otwórz ponownie (czasem 2×).
+   Jeśli nadal widzisz starą wersję: Ustawienia → Safari → Zaawansowane → Dane witryn → usuń github.io, potem dodaj aplikację ponownie do ekranu początkowego.
 
-## Pierwsze uruchomienie (nowe repozytorium)
-1. github.com → **New repository** → np. `neapol` → **Public** → Create.
-2. **Add file → Upload files** → przeciągnij zawartość folderu → Commit.
-3. **Settings → Pages** → Branch `main`, folder `/ (root)` → Save.
-4. Safari: `https://TWOJ-LOGIN.github.io/neapol/` → Udostępnij → **Do ekranu początkowego**.
-5. Przejrzyj każdy dzień i mapę na Wi-Fi (zapis offline).
+## Co nowego w v3
+- Zakładka 🌾 **Bez glutenu** – sprawdzone miejsca dla celiaka (z mapą, źródłami, godzinami, telefonami, „byliśmy”).
+- **📖 Przewodnik dnia** na każdym dniu planu (kroki, ubiór, historia, na co uważać, opcje dla celiaka).
+- Przy posiłkach w planie: linijka „🌾 Dla celiaka”.
+- Naprawione mapy (biblioteka map lokalnie, kafelki zapasowe, przycisk „⟳ Odśwież”).
 
 ## Zmiany danych
-Edytuj `data.js`, w `sw.js` podnieś `VERSION` (napoli-v2 → napoli-v3) i wgraj oba pliki.
+Edytuj `data.js`, w `sw.js` podnieś `VERSION` (napoli-v3 → napoli-v4) i wgraj oba pliki.
