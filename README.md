@@ -1,24 +1,17 @@
 # Neapol 11–16.12.2026 – aplikacja na iPhone (PWA)
 
-## Uruchomienie na GitHub Pages (ok. 5 minut)
-1. Zaloguj się na github.com → **New repository** → nazwa np. `neapol` → **Public** → **Create repository**.
-2. Na stronie repozytorium kliknij **uploading an existing file** (lub *Add file → Upload files*).
-3. Rozpakuj ZIP na komputerze i **przeciągnij całą zawartość folderu** (index.html, app.js, data.js, style.css, sw.js, manifest.json, README.md oraz folder `icons`) → **Commit changes**.
-   Nie kopiuj kodu przez schowek / edytor – wgrywaj pliki, żeby nie zepsuć znaków.
-4. **Settings → Pages** → Source: *Deploy from a branch* → Branch: `main`, folder `/ (root)` → **Save**.
-5. Po 1–2 min strona będzie pod adresem: `https://TWOJ-LOGIN.github.io/neapol/`
+## Aktualizacja istniejącego repozytorium na GitHubie
+1. Otwórz repozytorium → **Add file → Upload files**.
+2. Przeciągnij WSZYSTKIE pliki z tego folderu (z folderem `icons`) → **Commit changes** (pliki zostaną nadpisane).
+3. Po 1–2 min otwórz aplikację na iPhonie, zamknij ją i otwórz ponownie (czasem 2×).
+   Odhaczone smaki i zadania zostają w telefonie.
 
-## Instalacja na iPhonie
-1. Otwórz adres w **Safari**.
-2. Przycisk **Udostępnij** → **Do ekranu początkowego** → **Dodaj**.
-3. Otwórz aplikację z ikony i **przejrzyj każdy dzień i mapę z Wi-Fi** – wtedy zapisze się do użytku offline.
+## Pierwsze uruchomienie (nowe repozytorium)
+1. github.com → **New repository** → np. `neapol` → **Public** → Create.
+2. **Add file → Upload files** → przeciągnij zawartość folderu → Commit.
+3. **Settings → Pages** → Branch `main`, folder `/ (root)` → Save.
+4. Safari: `https://TWOJ-LOGIN.github.io/neapol/` → Udostępnij → **Do ekranu początkowego**.
+5. Przejrzyj każdy dzień i mapę na Wi-Fi (zapis offline).
 
-## Aktualizacja planu
-- Zmieniasz dane w `data.js` (godziny, ceny, opisy, współrzędne).
-- W `sw.js` podnieś wersję: `napoli-v1` → `napoli-v2`.
-- Wgraj zmienione pliki na GitHub. Na iPhonie zamknij i otwórz aplikację (czasem 2 razy).
-
-## Uwagi
-- Współrzędne punktów są przybliżone – nawigacja Google/Apple Maps prowadzi do pinezki.
-- Mapa w trybie offline pokazuje tylko te fragmenty, które były wcześniej oglądane online.
-- Ptaszki na liście „Do zrobienia” zapisują się tylko na tym telefonie.
+## Zmiany danych
+Edytuj `data.js`, w `sw.js` podnieś `VERSION` (napoli-v2 → napoli-v3) i wgraj oba pliki.
